@@ -1,0 +1,12 @@
+# Secrets: your bot token lives here. Never commit it.
+.env
+
+# Local database file created when the bot runs
+*.db
+
+# Python clutter
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
