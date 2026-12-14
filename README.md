@@ -68,6 +68,8 @@ Tests also run automatically on GitHub for every pull request.
 bot/
   main.py      Starts the bot and wires up the handlers
   config.py    Reads the token and settings from .env
+  db.py        All database code (SQLite)
+  handlers.py  The /log conversation: buttons and replies
 tests/         Automated tests (pytest)
 DECISIONS.md   Why things are built the way they are
 LEARNING_LOG.md  What I learned while building this
