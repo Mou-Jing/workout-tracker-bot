@@ -1,6 +1,7 @@
 import pytest
 
 from bot.db import Database
+from bot.parsing import SetEntry
 
 
 @pytest.fixture
@@ -53,3 +54,21 @@ def test_get_exercise_checks_owner(db):
     exercise = db.add_exercise(1, "Chest", "Bench Press")
     assert db.get_exercise(1, exercise.id) == exercise
     assert db.get_exercise(2, exercise.id) is None
+
+
+def test_add_and_list_sets(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    db.add_sets(1, exercise.id, [SetEntry(60, 10), SetEntry(62.5, 8)])
+    db.add_sets(1, exercise.id, [SetEntry(65, 6)])
+    assert db.list_sets(1, exercise.id) == [
+        SetEntry(60, 10),
+        SetEntry(62.5, 8),
+        SetEntry(65, 6),
+    ]
+
+
+def test_cannot_log_sets_to_another_users_exercise(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    with pytest.raises(ValueError):
+        db.add_sets(2, exercise.id, [SetEntry(60, 10)])
+    assert db.list_sets(1, exercise.id) == []

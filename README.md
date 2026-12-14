@@ -10,6 +10,8 @@ pick (or add) an exercise, then log your sets as weight and reps.
 - **Two ways to log sets:**
   - *Single set:* send `60 10` (60 kg for 10 reps), one set at a time
   - *Multiple sets:* send all your sets in one message, one per line
+- **Forgiving input:** `60 10`, `60x10`, `60kg x 10` and `62.5 6` all work
+- **Workout summary** when you tap Done, e.g. `Bench Press: 60×10, 60×8`
 - Everything is saved in a local SQLite database, with the date and time of each set
 
 ## How it works
@@ -20,6 +22,15 @@ pick (or add) an exercise, then log your sets as weight and reps.
      └─ Choose an exercise    [Bench Press] [Incline DB Press] [➕ Add exercise]
          └─ Choose a mode     [Single set] [Multiple sets]
              └─ Send sets     60 10
+```
+
+Multiple-set entry looks like this. The bot shows a summary and asks you to
+confirm before saving:
+
+```
+60 10
+60 8
+62.5 6
 ```
 
 ## Run it yourself
@@ -70,6 +81,7 @@ bot/
   config.py    Reads the token and settings from .env
   db.py        All database code (SQLite)
   handlers.py  The /log conversation: buttons and replies
+  parsing.py   Turns text like "60 10" into weight and reps
 tests/         Automated tests (pytest)
 DECISIONS.md   Why things are built the way they are
 LEARNING_LOG.md  What I learned while building this

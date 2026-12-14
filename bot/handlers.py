@@ -1,4 +1,4 @@
-"""The /log conversation: muscle group -> exercise.
+"""The /log conversation: muscle group -> exercise -> log sets.
 
 python-telegram-bot's ConversationHandler remembers which step each user is
 on (their "state") and sends each new message or button tap to the function
@@ -19,6 +19,7 @@ from telegram.ext import (
 from telegram.warnings import PTBUserWarning
 
 from bot.db import MUSCLE_GROUPS, Database, Exercise
+from bot.parsing import SetEntry, format_weight, parse_set, parse_sets
 
 # We mix button taps and typed messages in one conversation, so we track it per
 # chat and user (per_message=False). The library warns about that combination
@@ -26,7 +27,15 @@ from bot.db import MUSCLE_GROUPS, Database, Exercise
 warnings.filterwarnings("ignore", message=".*per_message=False", category=PTBUserWarning)
 
 # Conversation states
-CHOOSING_GROUP, CHOOSING_EXERCISE, ADDING_EXERCISE = range(3)
+(
+    CHOOSING_GROUP,
+    CHOOSING_EXERCISE,
+    ADDING_EXERCISE,
+    CHOOSING_MODE,
+    ENTERING_SINGLE,
+    ENTERING_MULTI,
+    CONFIRMING_MULTI,
+) = range(7)
 
 # Button "callback data": the hidden value Telegram sends back when a button is tapped
 GROUP_PREFIX = "group:"
@@ -34,6 +43,14 @@ EXERCISE_PREFIX = "ex:"
 ADD_EXERCISE = "add_ex"
 BACK_TO_GROUPS = "back:groups"
 CANCEL = "cancel"
+MODE_SINGLE = "mode:single"
+MODE_MULTI = "mode:multi"
+SAVE_MULTI = "multi:save"
+REDO_MULTI = "multi:redo"
+CHANGE_EXERCISE = "change_ex"
+DONE = "done"
+
+MULTI_EXAMPLE = "60 10\n60 8\n62.5 6"
 
 
 def get_db(context: ContextTypes.DEFAULT_TYPE) -> Database:
@@ -61,6 +78,40 @@ def exercises_keyboard(exercises: list[Exercise]) -> InlineKeyboardMarkup:
     rows.append([InlineKeyboardButton("➕ Add exercise", callback_data=ADD_EXERCISE)])
     rows.append([InlineKeyboardButton("⬅ Back", callback_data=BACK_TO_GROUPS)])
     return InlineKeyboardMarkup(rows)
+
+
+def mode_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("Single set", callback_data=MODE_SINGLE),
+                InlineKeyboardButton("Multiple sets", callback_data=MODE_MULTI),
+            ],
+            [InlineKeyboardButton("⬅ Change exercise", callback_data=CHANGE_EXERCISE)],
+            [InlineKeyboardButton("✅ Done", callback_data=DONE)],
+        ]
+    )
+
+
+def after_single_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("⬅ Change exercise", callback_data=CHANGE_EXERCISE)],
+            [InlineKeyboardButton("✅ Done", callback_data=DONE)],
+        ]
+    )
+
+
+def confirm_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton("✅ Save", callback_data=SAVE_MULTI),
+                InlineKeyboardButton("✏️ Re-enter", callback_data=REDO_MULTI),
+            ],
+            [InlineKeyboardButton("✖ Cancel", callback_data=CANCEL)],
+        ]
+    )
 
 
 def exercises_text(group: str, exercises: list[Exercise]) -> str:
@@ -143,9 +194,129 @@ async def exercise_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await query.edit_message_text("That exercise no longer exists. Send /log to start again.")
         return ConversationHandler.END
     context.user_data["exercise_id"] = exercise.id
+    context.user_data["exercise_name"] = exercise.name
     await query.edit_message_text(
-        f"{exercise.name} selected. Logging sets is coming in the next update!"
+        f"{exercise.name}: how do you want to log?", reply_markup=mode_keyboard()
     )
+    return CHOOSING_MODE
+
+
+async def change_exercise(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    group = context.user_data.get("group")
+    if group is None:  # e.g. an old button after the bot restarted
+        await query.edit_message_text(
+            "Which muscle group are you training?", reply_markup=groups_keyboard()
+        )
+        return CHOOSING_GROUP
+    exercises = get_db(context).list_exercises(update.effective_user.id, group)
+    await query.edit_message_text(
+        exercises_text(group, exercises), reply_markup=exercises_keyboard(exercises)
+    )
+    return CHOOSING_EXERCISE
+
+
+# ---- step: log sets --------------------------------------------------------
+
+
+def save_sets(update: Update, context: ContextTypes.DEFAULT_TYPE, entries: list[SetEntry]) -> int:
+    """Saves sets and remembers them for the end-of-workout summary.
+
+    Returns how many sets of this exercise were logged in this /log session.
+    """
+    exercise_id = context.user_data["exercise_id"]
+    get_db(context).add_sets(update.effective_user.id, exercise_id, entries)
+    session = context.user_data.setdefault("session", {})  # exercise name -> sets
+    logged = session.setdefault(context.user_data["exercise_name"], [])
+    logged.extend(entries)
+    return len(logged)
+
+
+async def single_mode(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text(
+        f"{context.user_data['exercise_name']}: send one set as weight and reps, "
+        "for example 60 10 (60 kg for 10 reps). For bodyweight, use 0."
+    )
+    return ENTERING_SINGLE
+
+
+async def single_set_received(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    try:
+        entry = parse_set(update.message.text)
+    except ValueError as error:
+        await update.message.reply_text(str(error))
+        return ENTERING_SINGLE
+    set_number = save_sets(update, context, [entry])
+    await update.message.reply_text(
+        f"✅ Set {set_number} saved: {entry}.\nSend your next set, or tap a button.",
+        reply_markup=after_single_keyboard(),
+    )
+    return ENTERING_SINGLE
+
+
+async def multi_mode(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text(
+        f"{context.user_data['exercise_name']}: send all your sets in one message, "
+        f"one set per line, weight then reps:\n\n{MULTI_EXAMPLE}"
+    )
+    return ENTERING_MULTI
+
+
+async def multi_sets_received(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    try:
+        entries = parse_sets(update.message.text)
+    except ValueError as error:
+        await update.message.reply_text(f"{error}\nPlease send all the sets again.")
+        return ENTERING_MULTI
+    context.user_data["pending_sets"] = entries
+    lines = "\n".join(f"{i}. {entry}" for i, entry in enumerate(entries, start=1))
+    await update.message.reply_text(
+        f"{context.user_data['exercise_name']}, {len(entries)} sets:\n{lines}\n\nSave these?",
+        reply_markup=confirm_keyboard(),
+    )
+    return CONFIRMING_MULTI
+
+
+async def save_multi(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    entries = context.user_data.pop("pending_sets", [])
+    save_sets(update, context, entries)
+    name = context.user_data["exercise_name"]
+    await query.edit_message_text(
+        f"✅ Saved {len(entries)} sets of {name}. Log more?", reply_markup=mode_keyboard()
+    )
+    return CHOOSING_MODE
+
+
+async def redo_multi(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    context.user_data.pop("pending_sets", None)
+    await query.edit_message_text(f"OK, send your sets again, one per line:\n\n{MULTI_EXAMPLE}")
+    return ENTERING_MULTI
+
+
+def workout_summary(session: dict[str, list[SetEntry]]) -> str:
+    if not session:
+        return "No sets logged this time. Send /log whenever you're ready."
+    lines = ["💪 Workout saved!"]
+    for name, entries in session.items():
+        sets_text = ", ".join(f"{format_weight(e.weight)}×{e.reps}" for e in entries)
+        lines.append(f"{name}: {sets_text}")
+    return "\n".join(lines)
+
+
+async def done(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text(workout_summary(context.user_data.get("session", {})))
+    context.user_data.clear()
     return ConversationHandler.END
 
 
@@ -154,11 +325,12 @@ async def exercise_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     context.user_data.clear()
+    text = "Stopped. Sets you already saved are kept. Send /log to start again."
     if update.callback_query:
         await update.callback_query.answer()
-        await update.callback_query.edit_message_text("Cancelled. Send /log to start again.")
+        await update.callback_query.edit_message_text(text)
     else:
-        await update.message.reply_text("Cancelled. Send /log to start again.")
+        await update.message.reply_text(text)
     return ConversationHandler.END
 
 
@@ -183,8 +355,21 @@ def build_log_conversation() -> ConversationHandler:
                 CallbackQueryHandler(back_to_groups, pattern=f"^{BACK_TO_GROUPS}$"),
             ],
             ADDING_EXERCISE: [MessageHandler(text, exercise_name_received)],
+            CHOOSING_MODE: [
+                CallbackQueryHandler(single_mode, pattern=f"^{MODE_SINGLE}$"),
+                CallbackQueryHandler(multi_mode, pattern=f"^{MODE_MULTI}$"),
+            ],
+            ENTERING_SINGLE: [MessageHandler(text, single_set_received)],
+            ENTERING_MULTI: [MessageHandler(text, multi_sets_received)],
+            CONFIRMING_MULTI: [
+                CallbackQueryHandler(save_multi, pattern=f"^{SAVE_MULTI}$"),
+                CallbackQueryHandler(redo_multi, pattern=f"^{REDO_MULTI}$"),
+            ],
         },
+        # Fallbacks work from any step:
         fallbacks=[
+            CallbackQueryHandler(change_exercise, pattern=f"^{CHANGE_EXERCISE}$"),
+            CallbackQueryHandler(done, pattern=f"^{DONE}$"),
             CommandHandler("cancel", cancel),
             CallbackQueryHandler(cancel, pattern=f"^{CANCEL}$"),
         ],
