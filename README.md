@@ -73,6 +73,31 @@ pytest
 
 Tests also run automatically on GitHub for every pull request.
 
+## Deploy it so it runs all the time
+
+Running `python -m bot.main` on your own laptop only works while that
+terminal stays open. To have the bot online even when your laptop is off,
+deploy it to a host that keeps the program running continuously
+(this is different from sites like Vercel, which are built for short web
+requests, not an always-on background process).
+
+This repo is set up for [Railway](https://railway.app), which has a free
+tier and deploys straight from GitHub:
+
+1. Sign in to Railway with your GitHub account.
+2. **New Project → Deploy from GitHub repo** → pick `workout-tracker-bot`.
+3. Open the new service's **Variables** tab and add `TELEGRAM_BOT_TOKEN`
+   with your real token. Never put it in a file you commit.
+4. Railway reads `Procfile`/`railway.json` and starts the bot automatically.
+   Every push to `main` redeploys it within a minute or two.
+
+**Important: the database resets on every deploy unless you add a volume.**
+Railway's filesystem is temporary by default, so `workouts.db` (and
+everyone's logged exercises/sets) would be wiped each time you push a
+change. To keep data between deploys, add a **Volume** in Railway (Service
+→ Settings → Volumes), mount it at `/data`, and set the `DATABASE_PATH`
+variable to `/data/workouts.db`.
+
 ## Project layout
 
 ```
