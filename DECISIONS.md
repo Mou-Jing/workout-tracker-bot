@@ -46,3 +46,26 @@ whenever you make a choice you might be asked about later.
 
 - **Why:** Tests catch mistakes before they reach the bot, and running them on
   every pull request shows reviewers (and recruiters) that the code works.
+
+## 7. Fixed muscle groups, user-named exercises
+
+- **Alternatives:** Let users create their own muscle groups too.
+- **Why:** A fixed list (Chest, Back, Legs, Shoulders, Arms, Core) keeps the
+  first screen consistent and makes future stats ("volume per muscle group")
+  easy. Exercise names vary a lot between people, so those are user-defined.
+  Names are unique per user and group, ignoring capitals, to avoid duplicates
+  like "Bench Press" and "bench press".
+
+## 8. Every query is filtered by the Telegram user id
+
+- **Why:** Many people can use the same bot. Each exercise row stores the
+  Telegram `user_id`, and every read checks it, so users only ever see and log
+  to their own exercises, even if someone crafts a fake button press.
+
+## 9. Inline buttons plus a ConversationHandler
+
+- **Alternatives:** Typed commands like `/add chest bench press`.
+- **Why:** Buttons are faster on a phone mid-workout and impossible to mistype.
+  The ConversationHandler tracks which step each user is on. Old buttons from a
+  finished conversation show "This menu has expired" instead of silently
+  doing nothing.
