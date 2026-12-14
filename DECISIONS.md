@@ -69,3 +69,29 @@ whenever you make a choice you might be asked about later.
   The ConversationHandler tracks which step each user is on. Old buttons from a
   finished conversation show "This menu has expired" instead of silently
   doing nothing.
+
+## 10. How sets are typed: "weight reps"
+
+- **Alternatives:** Ask for weight and reps in two separate messages; number
+  buttons for reps.
+- **Why:** One short message per set is the fastest thing to type between
+  sets. The parser accepts the common ways people write it (`60 10`, `60x10`,
+  `60kg x 10`) and gives a clear message on a typo instead of saving bad data.
+- **Single set** stays ready for the next set after saving, so logging a whole
+  exercise is just "send, send, send, Done".
+- **Multiple sets** go one per line in one message, and the bot shows a summary
+  to confirm before saving, because a bigger message has more room for typos.
+  Possible future shortcut: `60 x 10,10,8` for the same weight.
+
+## 11. Weights in kg as decimals, times in UTC
+
+- **Why:** Plates like 1.25 kg need decimals, so weight is a `REAL`. Storing
+  times in UTC is the standard way to avoid timezone bugs; convert to local
+  time only when displaying. A kg/lb setting can be added later.
+
+## 12. Testing handlers with fake Telegram objects
+
+- **Why:** Real Telegram calls are slow and need a token. The tests use small
+  stand-in objects that record what the bot would reply, so the whole
+  conversation (single set, multiple sets, cancel, done) is checked in under a
+  second on every pull request.

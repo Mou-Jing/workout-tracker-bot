@@ -2,10 +2,13 @@
 
 Tables:
   exercises  - exercises each user has named, grouped by muscle group
+  sets       - every logged set: which exercise, weight, reps, and when
 """
 
 import sqlite3
 from dataclasses import dataclass
+
+from bot.parsing import SetEntry
 
 MUSCLE_GROUPS = ["Chest", "Back", "Legs", "Shoulders", "Arms", "Core"]
 
@@ -18,6 +21,18 @@ CREATE TABLE IF NOT EXISTS exercises (
     created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
     UNIQUE (user_id, muscle_group, name)
 );
+
+CREATE TABLE IF NOT EXISTS sets (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL,
+    exercise_id INTEGER NOT NULL REFERENCES exercises (id) ON DELETE CASCADE,
+    weight      REAL    NOT NULL,
+    reps        INTEGER NOT NULL,
+    logged_at   TEXT    NOT NULL DEFAULT (datetime('now'))  -- UTC
+);
+
+CREATE INDEX IF NOT EXISTS idx_sets_user_exercise_time
+    ON sets (user_id, exercise_id, logged_at);
 """
 
 MAX_EXERCISE_NAME_LENGTH = 40
@@ -81,3 +96,24 @@ class Database:
             (exercise_id, user_id),
         ).fetchone()
         return Exercise(**dict(row)) if row else None
+
+    # ---- sets ------------------------------------------------------------
+
+    def add_sets(self, user_id: int, exercise_id: int, entries: list[SetEntry]) -> None:
+        """Saves sets together: either all of them are saved or none are."""
+        if self.get_exercise(user_id, exercise_id) is None:
+            raise ValueError("That exercise doesn't exist.")
+        with self.conn:  # one transaction
+            self.conn.executemany(
+                "INSERT INTO sets (user_id, exercise_id, weight, reps) VALUES (?, ?, ?, ?)",
+                [(user_id, exercise_id, e.weight, e.reps) for e in entries],
+            )
+
+    def list_sets(self, user_id: int, exercise_id: int) -> list[SetEntry]:
+        """All sets for one exercise, oldest first."""
+        rows = self.conn.execute(
+            "SELECT weight, reps FROM sets WHERE user_id = ? AND exercise_id = ? "
+            "ORDER BY logged_at, id",
+            (user_id, exercise_id),
+        ).fetchall()
+        return [SetEntry(row["weight"], row["reps"]) for row in rows]
