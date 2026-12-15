@@ -95,3 +95,17 @@ whenever you make a choice you might be asked about later.
   stand-in objects that record what the bot would reply, so the whole
   conversation (single set, multiple sets, cancel, done) is checked in under a
   second on every pull request.
+
+## 13. Railway for deployment
+
+- **Alternatives:** Vercel, a paid VPS, a Raspberry Pi at home.
+- **Why:** The bot needs a process that runs continuously (it polls Telegram
+  in a loop), not a serverless platform like Vercel, which is built for
+  short-lived web requests and would kill a long-running program. Railway
+  deploys straight from GitHub on a free tier, with no server to configure
+  by hand, which fits a small single-user bot. A VPS gives more control but
+  needs manual Linux setup.
+- **Caveat:** Railway's default filesystem is wiped on every deploy, so the
+  SQLite file needs a mounted Volume (see README) to persist. This is a
+  good first lesson in the difference between a server's disk and a
+  server's deployments.
