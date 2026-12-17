@@ -10,6 +10,7 @@ from bot.db import Database
 from bot.export import export_command
 from bot.handlers import build_log_conversation, cancel, expired_button
 from bot.history import build_history_conversation
+from bot.notion_sync import NotionSync
 
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO
@@ -44,9 +45,12 @@ async def register_commands(app: Application) -> None:
     )
 
 
-def build_application(token: str, db: Database) -> Application:
+def build_application(
+    token: str, db: Database, notion: NotionSync | None = None
+) -> Application:
     app = Application.builder().token(token).post_init(register_commands).build()
     app.bot_data["db"] = db  # shared with every handler via context.bot_data
+    app.bot_data["notion"] = notion  # None when the user hasn't set up Notion sync
     app.add_handler(CommandHandler(["start", "help"], start))
     app.add_handler(build_log_conversation())
     app.add_handler(build_history_conversation())
@@ -60,7 +64,10 @@ def build_application(token: str, db: Database) -> Application:
 def main() -> None:
     config = load_config()
     db = Database(config.database_path)
-    app = build_application(config.token, db)
+    notion = None
+    if config.notion_token and config.notion_database_id:
+        notion = NotionSync(config.notion_token, config.notion_database_id)
+    app = build_application(config.token, db, notion)
     # Polling: the bot repeatedly asks Telegram "any new messages?".
     # Simple to run anywhere, no public URL needed.
     app.run_polling(allowed_updates=Update.ALL_TYPES)

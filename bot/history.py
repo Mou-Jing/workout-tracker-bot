@@ -63,6 +63,10 @@ def get_db(context: ContextTypes.DEFAULT_TYPE) -> Database:
     return context.bot_data["db"]
 
 
+def get_notion(context: ContextTypes.DEFAULT_TYPE):
+    return context.bot_data.get("notion")
+
+
 def current_exercise(context: ContextTypes.DEFAULT_TYPE, user_id: int) -> Exercise:
     return get_db(context).get_exercise(user_id, context.user_data["exercise_id"])
 
@@ -269,10 +273,22 @@ async def edit_set_received(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         await update.message.reply_text(f"{error} Try again, or send /cancel.")
         return EDITING_SET
     db = get_db(context)
-    db.update_set(update.effective_user.id, context.user_data["set_id"], entry)
+    user_id = update.effective_user.id
+    set_id = context.user_data["set_id"]
+    db.update_set(user_id, set_id, entry)
     exercise_id = context.user_data["exercise_id"]
     exercise_name = context.user_data["exercise_name"]
-    sets = db.list_logged_sets(update.effective_user.id, exercise_id)
+    notion = get_notion(context)
+    if notion is not None:
+        logged_set = db.get_set(user_id, set_id)
+        exercise = db.get_exercise(user_id, exercise_id)
+        if logged_set.notion_page_id:
+            await notion.update_set(logged_set.notion_page_id, exercise, logged_set)
+        else:
+            page_id = await notion.create_set(exercise, logged_set)
+            if page_id:
+                db.set_notion_page_id(user_id, logged_set.id, page_id)
+    sets = db.list_logged_sets(user_id, exercise_id)
     await update.message.reply_text(
         f"✅ Updated to {entry}.\n\n{sets_text(exercise_name, sets)}",
         reply_markup=sets_keyboard(sets),
@@ -293,7 +309,15 @@ async def delete_set_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE)
 async def delete_set_confirmed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
     await query.answer()
-    get_db(context).delete_set(update.effective_user.id, context.user_data["set_id"])
+    db = get_db(context)
+    user_id = update.effective_user.id
+    set_id = context.user_data["set_id"]
+    notion = get_notion(context)
+    if notion is not None:
+        logged_set = db.get_set(user_id, set_id)
+        if logged_set and logged_set.notion_page_id:
+            await notion.archive_page(logged_set.notion_page_id)
+    db.delete_set(user_id, set_id)
     return await show_sets(update, context)
 
 
@@ -413,7 +437,15 @@ async def delete_exercise_pressed(update: Update, context: ContextTypes.DEFAULT_
 async def delete_exercise_confirmed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
     await query.answer()
-    get_db(context).delete_exercise(update.effective_user.id, context.user_data["exercise_id"])
+    db = get_db(context)
+    user_id = update.effective_user.id
+    exercise_id = context.user_data["exercise_id"]
+    notion = get_notion(context)
+    if notion is not None:
+        for logged_set in db.list_logged_sets(user_id, exercise_id):
+            if logged_set.notion_page_id:
+                await notion.archive_page(logged_set.notion_page_id)
+    db.delete_exercise(user_id, exercise_id)
     await query.edit_message_text("🗑 Exercise deleted.")
     return await back_to_exercises(update, context)
 

@@ -265,13 +265,24 @@ async def change_exercise(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 # ---- step: log sets --------------------------------------------------------
 
 
-def save_sets(update: Update, context: ContextTypes.DEFAULT_TYPE, entries: list[SetEntry]) -> int:
+async def save_sets(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, entries: list[SetEntry]
+) -> int:
     """Saves sets and remembers them for the end-of-workout summary.
 
     Returns how many sets of this exercise were logged in this /log session.
     """
+    user_id = update.effective_user.id
     exercise_id = context.user_data["exercise_id"]
-    get_db(context).add_sets(update.effective_user.id, exercise_id, entries)
+    db = get_db(context)
+    new_sets = db.add_sets(user_id, exercise_id, entries)
+    notion = context.bot_data.get("notion")
+    if notion is not None:
+        exercise = db.get_exercise(user_id, exercise_id)
+        for logged_set in new_sets:
+            page_id = await notion.create_set(exercise, logged_set)
+            if page_id:
+                db.set_notion_page_id(user_id, logged_set.id, page_id)
     session = context.user_data.setdefault("session", {})  # exercise name -> sets
     logged = session.setdefault(context.user_data["exercise_name"], [])
     logged.extend(entries)
@@ -294,7 +305,7 @@ async def single_set_received(update: Update, context: ContextTypes.DEFAULT_TYPE
     except ValueError as error:
         await update.message.reply_text(str(error))
         return ENTERING_SINGLE
-    set_number = save_sets(update, context, [entry])
+    set_number = await save_sets(update, context, [entry])
     await update.message.reply_text(
         f"✅ Set {set_number} saved: {entry}.\nSend your next set, or tap a button.",
         reply_markup=after_single_keyboard(),
@@ -331,7 +342,7 @@ async def save_multi(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
     await query.answer()
     entries = context.user_data.pop("pending_sets", [])
-    save_sets(update, context, entries)
+    await save_sets(update, context, entries)
     name = context.user_data["exercise_name"]
     await query.edit_message_text(
         f"✅ Saved {len(entries)} sets of {name}. Log more?", reply_markup=mode_keyboard()

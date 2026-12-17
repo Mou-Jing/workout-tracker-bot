@@ -25,12 +25,13 @@ CREATE TABLE IF NOT EXISTS exercises (
 );
 
 CREATE TABLE IF NOT EXISTS sets (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id     INTEGER NOT NULL,
-    exercise_id INTEGER NOT NULL REFERENCES exercises (id) ON DELETE CASCADE,
-    weight      REAL    NOT NULL,
-    reps        INTEGER NOT NULL,
-    logged_at   TEXT    NOT NULL DEFAULT (datetime('now'))  -- UTC
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id        INTEGER NOT NULL,
+    exercise_id    INTEGER NOT NULL REFERENCES exercises (id) ON DELETE CASCADE,
+    weight         REAL    NOT NULL,
+    reps           INTEGER NOT NULL,
+    logged_at      TEXT    NOT NULL DEFAULT (datetime('now')),  -- UTC
+    notion_page_id TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_sets_user_exercise_time
@@ -41,6 +42,7 @@ MAX_EXERCISE_NAME_LENGTH = 40
 MAX_NOTE_LENGTH = 200
 
 EXERCISE_COLUMNS = "id, user_id, muscle_group, name, note, photo_file_id"
+SET_COLUMNS = "id, weight, reps, logged_at, notion_page_id"
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,7 @@ class LoggedSet:
     weight: float
     reps: int
     logged_at: str  # "YYYY-MM-DD HH:MM:SS", UTC
+    notion_page_id: str | None = None
 
     def as_entry(self) -> SetEntry:
         return SetEntry(self.weight, self.reps)
@@ -85,6 +88,9 @@ class Database:
             self.conn.execute("ALTER TABLE exercises ADD COLUMN note TEXT")
         if "photo_file_id" not in existing:
             self.conn.execute("ALTER TABLE exercises ADD COLUMN photo_file_id TEXT")
+        existing_sets = {row["name"] for row in self.conn.execute("PRAGMA table_info(sets)")}
+        if "notion_page_id" not in existing_sets:
+            self.conn.execute("ALTER TABLE sets ADD COLUMN notion_page_id TEXT")
 
     def close(self) -> None:
         self.conn.close()
@@ -188,15 +194,23 @@ class Database:
 
     # ---- sets ------------------------------------------------------------
 
-    def add_sets(self, user_id: int, exercise_id: int, entries: list[SetEntry]) -> None:
-        """Saves sets together: either all of them are saved or none are."""
+    def add_sets(self, user_id: int, exercise_id: int, entries: list[SetEntry]) -> list[LoggedSet]:
+        """Saves sets together: either all of them are saved or none are.
+
+        Returns the newly created sets, in the order given, so callers can
+        sync each one elsewhere (e.g. to Notion) right after saving it.
+        """
         if self.get_exercise(user_id, exercise_id) is None:
             raise ValueError("That exercise doesn't exist.")
         with self.conn:  # one transaction
-            self.conn.executemany(
-                "INSERT INTO sets (user_id, exercise_id, weight, reps) VALUES (?, ?, ?, ?)",
-                [(user_id, exercise_id, e.weight, e.reps) for e in entries],
-            )
+            ids = [
+                self.conn.execute(
+                    "INSERT INTO sets (user_id, exercise_id, weight, reps) VALUES (?, ?, ?, ?)",
+                    (user_id, exercise_id, e.weight, e.reps),
+                ).lastrowid
+                for e in entries
+            ]
+        return [self.get_set(user_id, set_id) for set_id in ids]
 
     def list_sets(self, user_id: int, exercise_id: int) -> list[SetEntry]:
         """All sets for one exercise, oldest first."""
@@ -210,7 +224,7 @@ class Database:
     def list_logged_sets(self, user_id: int, exercise_id: int) -> list[LoggedSet]:
         """Same as list_sets, but keeps each set's id and timestamp for editing."""
         rows = self.conn.execute(
-            "SELECT id, weight, reps, logged_at FROM sets "
+            f"SELECT {SET_COLUMNS} FROM sets "
             "WHERE user_id = ? AND exercise_id = ? ORDER BY logged_at, id",
             (user_id, exercise_id),
         ).fetchall()
@@ -219,10 +233,18 @@ class Database:
     def get_set(self, user_id: int, set_id: int) -> LoggedSet | None:
         """Returns the set only if it belongs to this user."""
         row = self.conn.execute(
-            "SELECT id, weight, reps, logged_at FROM sets WHERE id = ? AND user_id = ?",
+            f"SELECT {SET_COLUMNS} FROM sets WHERE id = ? AND user_id = ?",
             (set_id, user_id),
         ).fetchone()
         return LoggedSet(**dict(row)) if row else None
+
+    def set_notion_page_id(self, user_id: int, set_id: int, notion_page_id: str | None) -> None:
+        """Records (or clears) the Notion page that mirrors this set."""
+        with self.conn:
+            self.conn.execute(
+                "UPDATE sets SET notion_page_id = ? WHERE id = ? AND user_id = ?",
+                (notion_page_id, set_id, user_id),
+            )
 
     def update_set(self, user_id: int, set_id: int, entry: SetEntry) -> None:
         """Overwrites a set's weight and reps. Raises ValueError if not found."""

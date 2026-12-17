@@ -158,3 +158,29 @@ whenever you make a choice you might be asked about later.
   does the hosting. The tradeoff: the photo only works through this bot
   (you can't get an image URL from a file_id), which is fine since it's
   only ever shown back inside Telegram.
+
+## 19. /export as a CSV, before building live sync into any one tool
+
+- **Alternatives:** Build a live Notion integration first; build a
+  generic "visualize your logs" web page.
+- **Why:** A CSV opens in Notion, Google Sheets, or Excel, so it doesn't
+  lock the bot (or the user) into one charting tool while the actual need
+  ("see my logs somewhere with charts") was still being figured out. It's
+  also a useful fallback/manual option even after live sync exists.
+
+## 20. Live Notion sync is additive, not a replacement for /export
+
+- **Alternatives:** Replace CSV export once Notion sync exists; require
+  Notion to be configured for the bot to work at all.
+- **Why:** Notion sync needs setup only the user can do (an integration
+  token and a database id), so the bot must keep working normally without
+  it: `Config.notion_token`/`notion_database_id` are optional, and every
+  sync call is skipped when they're unset. `/export` stays as a manual,
+  tool-agnostic backup either way.
+- **How:** Every logged set gets its own Notion page (database properties:
+  Exercise, Muscle Group, Weight (kg), Reps, Date, Note). The set's
+  `notion_page_id` is stored in SQLite so editing a set updates that same
+  page, and deleting a set (or its exercise) archives it, instead of
+  leaving stale or duplicate rows in Notion. Notion calls use `httpx`
+  directly rather than a Notion SDK, since the bot only ever needs three
+  simple calls (create/update/archive a page).
