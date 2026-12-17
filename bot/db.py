@@ -46,6 +46,17 @@ class Exercise:
     name: str
 
 
+@dataclass(frozen=True)
+class LoggedSet:
+    id: int
+    weight: float
+    reps: int
+    logged_at: str  # "YYYY-MM-DD HH:MM:SS", UTC
+
+    def as_entry(self) -> SetEntry:
+        return SetEntry(self.weight, self.reps)
+
+
 class Database:
     def __init__(self, path: str):
         self.conn = sqlite3.connect(path)
@@ -97,6 +108,35 @@ class Database:
         ).fetchone()
         return Exercise(**dict(row)) if row else None
 
+    def rename_exercise(self, user_id: int, exercise_id: int, new_name: str) -> Exercise:
+        """Renames an exercise. Raises ValueError if invalid, taken, or not found."""
+        exercise = self.get_exercise(user_id, exercise_id)
+        if exercise is None:
+            raise ValueError("That exercise doesn't exist.")
+        new_name = " ".join(new_name.split())
+        if not new_name:
+            raise ValueError("The exercise name can't be empty.")
+        if len(new_name) > MAX_EXERCISE_NAME_LENGTH:
+            raise ValueError(
+                f"Please keep the name under {MAX_EXERCISE_NAME_LENGTH} characters."
+            )
+        try:
+            self.conn.execute(
+                "UPDATE exercises SET name = ? WHERE id = ? AND user_id = ?",
+                (new_name, exercise_id, user_id),
+            )
+        except sqlite3.IntegrityError:
+            raise ValueError(f"You already have '{new_name}' under {exercise.muscle_group}.")
+        self.conn.commit()
+        return Exercise(exercise.id, user_id, exercise.muscle_group, new_name)
+
+    def delete_exercise(self, user_id: int, exercise_id: int) -> None:
+        """Deletes an exercise and every set logged under it."""
+        with self.conn:
+            self.conn.execute(
+                "DELETE FROM exercises WHERE id = ? AND user_id = ?", (exercise_id, user_id)
+            )
+
     # ---- sets ------------------------------------------------------------
 
     def add_sets(self, user_id: int, exercise_id: int, entries: list[SetEntry]) -> None:
@@ -117,3 +157,36 @@ class Database:
             (user_id, exercise_id),
         ).fetchall()
         return [SetEntry(row["weight"], row["reps"]) for row in rows]
+
+    def list_logged_sets(self, user_id: int, exercise_id: int) -> list[LoggedSet]:
+        """Same as list_sets, but keeps each set's id and timestamp for editing."""
+        rows = self.conn.execute(
+            "SELECT id, weight, reps, logged_at FROM sets "
+            "WHERE user_id = ? AND exercise_id = ? ORDER BY logged_at, id",
+            (user_id, exercise_id),
+        ).fetchall()
+        return [LoggedSet(**dict(row)) for row in rows]
+
+    def get_set(self, user_id: int, set_id: int) -> LoggedSet | None:
+        """Returns the set only if it belongs to this user."""
+        row = self.conn.execute(
+            "SELECT id, weight, reps, logged_at FROM sets WHERE id = ? AND user_id = ?",
+            (set_id, user_id),
+        ).fetchone()
+        return LoggedSet(**dict(row)) if row else None
+
+    def update_set(self, user_id: int, set_id: int, entry: SetEntry) -> None:
+        """Overwrites a set's weight and reps. Raises ValueError if not found."""
+        if self.get_set(user_id, set_id) is None:
+            raise ValueError("That set doesn't exist.")
+        with self.conn:
+            self.conn.execute(
+                "UPDATE sets SET weight = ?, reps = ? WHERE id = ? AND user_id = ?",
+                (entry.weight, entry.reps, set_id, user_id),
+            )
+
+    def delete_set(self, user_id: int, set_id: int) -> None:
+        with self.conn:
+            self.conn.execute(
+                "DELETE FROM sets WHERE id = ? AND user_id = ?", (set_id, user_id)
+            )

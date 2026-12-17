@@ -109,3 +109,22 @@ whenever you make a choice you might be asked about later.
   SQLite file needs a mounted Volume (see README) to persist. This is a
   good first lesson in the difference between a server's disk and a
   server's deployments.
+
+## 14. A separate /history conversation, not more steps in /log
+
+- **Alternatives:** Fold editing into the /log flow (e.g. edit button right
+  after logging a set).
+- **Why:** /log is for quickly adding new sets mid-workout; /history is for
+  reviewing and fixing things afterwards. Keeping them as two commands with
+  two small `ConversationHandler`s (bot/handlers.py and bot/history.py) keeps
+  each flow's states easy to read, instead of one large state machine
+  handling both logging and editing.
+
+## 15. Deleting an exercise deletes its sets too
+
+- **Alternatives:** Keep orphaned sets, or block deletion while sets exist.
+- **Why:** A set with no exercise would be meaningless to show anywhere.
+  The database already enforces this with `ON DELETE CASCADE` (see
+  bot/db.py), so deleting an exercise is guaranteed to clean up its sets in
+  one transaction. The bot asks for confirmation and states how many sets
+  will go with it, since this can't be undone.
