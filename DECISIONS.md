@@ -139,3 +139,16 @@ whenever you make a choice you might be asked about later.
   was added, easy to forget. Now `bot/main.py` has one `COMMANDS` list that
   builds both the /help text and the Menu, via `post_init` when the bot
   starts, so adding a command to that list is the only step needed.
+
+## 17. CSV export before a live Notion sync
+
+- **Alternatives:** Push logged sets directly into a Notion database via
+  Notion's API, so it updates automatically.
+- **Why:** CSV is a plain, universal spreadsheet format: it opens in Notion
+  (as a new database, with charts available from there), Google Sheets,
+  Excel, or anything else, with no setup beyond sending the file. A live
+  Notion sync would need a Notion integration token stored as a secret, a
+  database shared with that integration, and code to keep them in sync,
+  real extra work, and it locks the feature to one specific tool. Starting
+  with CSV gets charts/visualization working everywhere today; a live sync
+  can be added later as an upgrade if manual export feels limiting.

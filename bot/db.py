@@ -190,3 +190,13 @@ class Database:
             self.conn.execute(
                 "DELETE FROM sets WHERE id = ? AND user_id = ?", (set_id, user_id)
             )
+
+    def export_rows(self, user_id: int) -> list[sqlite3.Row]:
+        """Every logged set, joined with its exercise, oldest first. For /export."""
+        return self.conn.execute(
+            "SELECT exercises.muscle_group AS muscle_group, exercises.name AS exercise, "
+            "sets.weight AS weight, sets.reps AS reps, sets.logged_at AS logged_at "
+            "FROM sets JOIN exercises ON sets.exercise_id = exercises.id "
+            "WHERE sets.user_id = ? ORDER BY sets.logged_at, sets.id",
+            (user_id,),
+        ).fetchall()

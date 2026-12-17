@@ -15,6 +15,8 @@ pick (or add) an exercise, then log your sets as weight and reps.
 - **Review, edit, and delete:** `/history` lets you browse everything you've
   logged, correct a mistyped set, delete a set, rename an exercise, or
   delete an exercise entirely
+- **Export to CSV:** `/export` sends a spreadsheet file of everything you've
+  logged, open it in Notion, Google Sheets, or Excel to build charts
 - Everything is saved in a local SQLite database, with the date and time of each set
 
 ## How it works
@@ -40,6 +42,7 @@ confirm before saving:
 
 - `/log` - log a workout (muscle group → exercise → sets)
 - `/history` - review your logged exercises and sets; edit or delete any of them
+- `/export` - download a CSV file of everything you've logged
 - `/cancel` - stop whatever you're doing
 - `/start` / `/help` - show the welcome message
 
@@ -121,6 +124,7 @@ bot/
   db.py        All database code (SQLite)
   handlers.py  The /log conversation: buttons and replies
   history.py   The /history conversation: review, edit, delete
+  export.py    The /export command: builds a CSV of every logged set
   parsing.py   Turns text like "60 10" into weight and reps
 tests/         Automated tests (pytest)
 DECISIONS.md   Why things are built the way they are

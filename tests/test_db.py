@@ -135,3 +135,31 @@ def test_delete_set(db):
     set_id = db.list_logged_sets(1, exercise.id)[0].id
     db.delete_set(1, set_id)
     assert [s.as_entry() for s in db.list_logged_sets(1, exercise.id)] == [SetEntry(62.5, 8)]
+
+
+def test_export_rows_joins_exercise_and_sets(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    db.add_sets(1, exercise.id, [SetEntry(60, 10), SetEntry(62.5, 8)])
+    rows = db.export_rows(1)
+    assert [dict(r) for r in rows] == [
+        {
+            "muscle_group": "Chest",
+            "exercise": "Bench Press",
+            "weight": 60,
+            "reps": 10,
+            "logged_at": rows[0]["logged_at"],
+        },
+        {
+            "muscle_group": "Chest",
+            "exercise": "Bench Press",
+            "weight": 62.5,
+            "reps": 8,
+            "logged_at": rows[1]["logged_at"],
+        },
+    ]
+
+
+def test_export_rows_is_scoped_to_user(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    db.add_sets(1, exercise.id, [SetEntry(60, 10)])
+    assert db.export_rows(2) == []
