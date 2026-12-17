@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS exercises (
     user_id      INTEGER NOT NULL,
     muscle_group TEXT    NOT NULL,
     name         TEXT    NOT NULL COLLATE NOCASE,
+    note         TEXT,
+    photo_file_id TEXT,
     created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
     UNIQUE (user_id, muscle_group, name)
 );
@@ -36,6 +38,9 @@ CREATE INDEX IF NOT EXISTS idx_sets_user_exercise_time
 """
 
 MAX_EXERCISE_NAME_LENGTH = 40
+MAX_NOTE_LENGTH = 200
+
+EXERCISE_COLUMNS = "id, user_id, muscle_group, name, note, photo_file_id"
 
 
 @dataclass(frozen=True)
@@ -44,6 +49,8 @@ class Exercise:
     user_id: int
     muscle_group: str
     name: str
+    note: str | None = None
+    photo_file_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -63,7 +70,21 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
+        self._migrate()
         self.conn.commit()
+
+    def _migrate(self) -> None:
+        """Adds columns introduced after a database file may already exist.
+
+        `CREATE TABLE IF NOT EXISTS` only creates a table the first time, so
+        a database file from an older version of the bot needs its existing
+        `exercises` table updated by hand.
+        """
+        existing = {row["name"] for row in self.conn.execute("PRAGMA table_info(exercises)")}
+        if "note" not in existing:
+            self.conn.execute("ALTER TABLE exercises ADD COLUMN note TEXT")
+        if "photo_file_id" not in existing:
+            self.conn.execute("ALTER TABLE exercises ADD COLUMN photo_file_id TEXT")
 
     def close(self) -> None:
         self.conn.close()
@@ -93,7 +114,7 @@ class Database:
 
     def list_exercises(self, user_id: int, muscle_group: str) -> list[Exercise]:
         rows = self.conn.execute(
-            "SELECT id, user_id, muscle_group, name FROM exercises "
+            f"SELECT {EXERCISE_COLUMNS} FROM exercises "
             "WHERE user_id = ? AND muscle_group = ? ORDER BY name",
             (user_id, muscle_group),
         ).fetchall()
@@ -102,8 +123,7 @@ class Database:
     def get_exercise(self, user_id: int, exercise_id: int) -> Exercise | None:
         """Returns the exercise only if it belongs to this user."""
         row = self.conn.execute(
-            "SELECT id, user_id, muscle_group, name FROM exercises "
-            "WHERE id = ? AND user_id = ?",
+            f"SELECT {EXERCISE_COLUMNS} FROM exercises WHERE id = ? AND user_id = ?",
             (exercise_id, user_id),
         ).fetchone()
         return Exercise(**dict(row)) if row else None
@@ -128,7 +148,36 @@ class Database:
         except sqlite3.IntegrityError:
             raise ValueError(f"You already have '{new_name}' under {exercise.muscle_group}.")
         self.conn.commit()
-        return Exercise(exercise.id, user_id, exercise.muscle_group, new_name)
+        return self.get_exercise(user_id, exercise.id)
+
+    def set_exercise_note(self, user_id: int, exercise_id: int, note: str | None) -> Exercise:
+        """Sets or clears an exercise's note. Pass None to clear it."""
+        if self.get_exercise(user_id, exercise_id) is None:
+            raise ValueError("That exercise doesn't exist.")
+        if note is not None:
+            note = " ".join(note.split())
+            if len(note) > MAX_NOTE_LENGTH:
+                raise ValueError(f"Please keep the note under {MAX_NOTE_LENGTH} characters.")
+            note = note or None  # an empty note is the same as clearing it
+        with self.conn:
+            self.conn.execute(
+                "UPDATE exercises SET note = ? WHERE id = ? AND user_id = ?",
+                (note, exercise_id, user_id),
+            )
+        return self.get_exercise(user_id, exercise_id)
+
+    def set_exercise_photo(
+        self, user_id: int, exercise_id: int, photo_file_id: str | None
+    ) -> Exercise:
+        """Sets or clears an exercise's photo. Pass None to clear it."""
+        if self.get_exercise(user_id, exercise_id) is None:
+            raise ValueError("That exercise doesn't exist.")
+        with self.conn:
+            self.conn.execute(
+                "UPDATE exercises SET photo_file_id = ? WHERE id = ? AND user_id = ?",
+                (photo_file_id, exercise_id, user_id),
+            )
+        return self.get_exercise(user_id, exercise_id)
 
     def delete_exercise(self, user_id: int, exercise_id: int) -> None:
         """Deletes an exercise and every set logged under it."""
@@ -195,7 +244,8 @@ class Database:
         """Every logged set, joined with its exercise, oldest first. For /export."""
         return self.conn.execute(
             "SELECT exercises.muscle_group AS muscle_group, exercises.name AS exercise, "
-            "sets.weight AS weight, sets.reps AS reps, sets.logged_at AS logged_at "
+            "exercises.note AS note, sets.weight AS weight, sets.reps AS reps, "
+            "sets.logged_at AS logged_at "
             "FROM sets JOIN exercises ON sets.exercise_id = exercises.id "
             "WHERE sets.user_id = ? ORDER BY sets.logged_at, sets.id",
             (user_id,),

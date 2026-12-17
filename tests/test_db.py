@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from bot.db import Database
@@ -137,14 +139,45 @@ def test_delete_set(db):
     assert [s.as_entry() for s in db.list_logged_sets(1, exercise.id)] == [SetEntry(62.5, 8)]
 
 
+def test_set_and_clear_exercise_note(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    updated = db.set_exercise_note(1, exercise.id, "  Cable station 2  ")
+    assert updated.note == "Cable station 2"
+    assert db.get_exercise(1, exercise.id).note == "Cable station 2"
+
+    cleared = db.set_exercise_note(1, exercise.id, None)
+    assert cleared.note is None
+
+
+def test_set_exercise_note_rejects_too_long(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    with pytest.raises(ValueError, match="under"):
+        db.set_exercise_note(1, exercise.id, "x" * 201)
+
+
+def test_set_exercise_note_unknown_exercise_raises(db):
+    with pytest.raises(ValueError):
+        db.set_exercise_note(1, 999, "note")
+
+
+def test_set_and_clear_exercise_photo(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    updated = db.set_exercise_photo(1, exercise.id, "AgAD_fake_file_id")
+    assert updated.photo_file_id == "AgAD_fake_file_id"
+    cleared = db.set_exercise_photo(1, exercise.id, None)
+    assert cleared.photo_file_id is None
+
+
 def test_export_rows_joins_exercise_and_sets(db):
     exercise = db.add_exercise(1, "Chest", "Bench Press")
+    db.set_exercise_note(1, exercise.id, "Station 2")
     db.add_sets(1, exercise.id, [SetEntry(60, 10), SetEntry(62.5, 8)])
     rows = db.export_rows(1)
     assert [dict(r) for r in rows] == [
         {
             "muscle_group": "Chest",
             "exercise": "Bench Press",
+            "note": "Station 2",
             "weight": 60,
             "reps": 10,
             "logged_at": rows[0]["logged_at"],
@@ -152,6 +185,7 @@ def test_export_rows_joins_exercise_and_sets(db):
         {
             "muscle_group": "Chest",
             "exercise": "Bench Press",
+            "note": "Station 2",
             "weight": 62.5,
             "reps": 8,
             "logged_at": rows[1]["logged_at"],
@@ -163,3 +197,32 @@ def test_export_rows_is_scoped_to_user(db):
     exercise = db.add_exercise(1, "Chest", "Bench Press")
     db.add_sets(1, exercise.id, [SetEntry(60, 10)])
     assert db.export_rows(2) == []
+
+
+def test_migration_adds_note_and_photo_columns_to_an_older_database(tmp_path):
+    path = str(tmp_path / "old.db")
+    old_conn = sqlite3.connect(path)
+    old_conn.executescript(
+        """
+        CREATE TABLE exercises (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            muscle_group TEXT NOT NULL,
+            name TEXT NOT NULL COLLATE NOCASE,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (user_id, muscle_group, name)
+        );
+        """
+    )
+    old_conn.execute(
+        "INSERT INTO exercises (user_id, muscle_group, name) VALUES (1, 'Chest', 'Bench Press')"
+    )
+    old_conn.commit()
+    old_conn.close()
+
+    db = Database(path)
+    exercise = db.list_exercises(1, "Chest")[0]
+    assert exercise.name == "Bench Press"
+    assert exercise.note is None
+    assert exercise.photo_file_id is None
+    db.close()

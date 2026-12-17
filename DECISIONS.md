@@ -140,15 +140,21 @@ whenever you make a choice you might be asked about later.
   builds both the /help text and the Menu, via `post_init` when the bot
   starts, so adding a command to that list is the only step needed.
 
-## 17. CSV export before a live Notion sync
+## 17. Photo and note live on the exercise, not the set
 
-- **Alternatives:** Push logged sets directly into a Notion database via
-  Notion's API, so it updates automatically.
-- **Why:** CSV is a plain, universal spreadsheet format: it opens in Notion
-  (as a new database, with charts available from there), Google Sheets,
-  Excel, or anything else, with no setup beyond sending the file. A live
-  Notion sync would need a Notion integration token stored as a secret, a
-  database shared with that integration, and code to keep them in sync,
-  real extra work, and it locks the feature to one specific tool. Starting
-  with CSV gets charts/visualization working everywhere today; a live sync
-  can be added later as an upgrade if manual export feels limiting.
+- **Alternatives:** Attach a photo/note per logged set instead of per exercise.
+- **Why:** The problem this solves is recognizing *which machine* an
+  exercise refers to, that's a property of the exercise itself (it rarely
+  changes between sets or workouts), not of any individual set. Keeping it
+  on the exercise means setting it once and having every future set benefit,
+  instead of re-attaching it each time you log.
+
+## 18. A photo is stored as Telegram's own file_id, not downloaded
+
+- **Why:** Telegram already hosts every photo sent to a bot and gives back a
+  `file_id`, a short string that can be used to resend that exact photo
+  later (via `send_photo`). Storing that string in SQLite means no image
+  files, no disk space, and no extra server code to serve them; Telegram
+  does the hosting. The tradeoff: the photo only works through this bot
+  (you can't get an image URL from a file_id), which is fine since it's
+  only ever shown back inside Telegram.

@@ -20,7 +20,8 @@ USER_ID = 42
 @pytest.fixture
 def context():
     db = Database(":memory:")
-    yield SimpleNamespace(bot_data={"db": db}, user_data={})
+    bot = SimpleNamespace(send_photo=AsyncMock())
+    yield SimpleNamespace(bot_data={"db": db}, user_data={}, bot=bot)
     db.close()
 
 
@@ -32,7 +33,12 @@ def message_update(text):
 
 
 def button_update(data):
-    query = SimpleNamespace(data=data, answer=AsyncMock(), edit_message_text=AsyncMock())
+    query = SimpleNamespace(
+        data=data,
+        answer=AsyncMock(),
+        edit_message_text=AsyncMock(),
+        message=SimpleNamespace(chat_id=123),
+    )
     return SimpleNamespace(
         message=None, callback_query=query, effective_user=SimpleNamespace(id=USER_ID)
     )
@@ -169,3 +175,68 @@ def test_stop_clears_state(context, bench):
     update = button_update("h:stop")
     assert run(history.stop(update, context)) == history.ConversationHandler.END
     assert context.user_data == {}
+
+
+def test_info_screen_shows_no_note_or_photo_by_default(context, bench):
+    enter_sets_view(context, bench)
+    update = button_update("h:info")
+    assert run(history.info_pressed(update, context)) == history.EXERCISE_INFO
+    text = update.callback_query.edit_message_text.call_args.args[0]
+    assert "No note set." in text
+    assert "No photo saved." in text
+
+
+def test_setting_a_note_shows_up_on_the_info_screen(context, bench):
+    enter_sets_view(context, bench)
+    run(history.info_pressed(button_update("h:info"), context))
+    run(history.edit_note_pressed(button_update("h:editnote"), context))
+    update = message_update("Cable station 2")
+    assert run(history.note_received(update, context)) == history.EXERCISE_INFO
+    text = update.message.reply_text.call_args.args[0]
+    assert "Cable station 2" in text
+    assert context.bot_data["db"].get_exercise(USER_ID, bench.id).note == "Cable station 2"
+
+
+def test_clearing_a_note(context, bench):
+    context.bot_data["db"].set_exercise_note(USER_ID, bench.id, "Cable station 2")
+    enter_sets_view(context, bench)
+    update = button_update("h:clearnote")
+    assert run(history.clear_note_pressed(update, context)) == history.EXERCISE_INFO
+    assert context.bot_data["db"].get_exercise(USER_ID, bench.id).note is None
+
+
+def test_setting_a_photo(context, bench):
+    enter_sets_view(context, bench)
+    run(history.edit_photo_pressed(button_update("h:editphoto"), context))
+    photo = SimpleNamespace(file_id="big_photo_id")
+    update = SimpleNamespace(
+        message=SimpleNamespace(photo=[photo], reply_text=AsyncMock()),
+        callback_query=None,
+        effective_user=SimpleNamespace(id=USER_ID),
+    )
+    assert run(history.photo_received(update, context)) == history.EXERCISE_INFO
+    assert context.bot_data["db"].get_exercise(USER_ID, bench.id).photo_file_id == "big_photo_id"
+
+
+def test_clearing_a_photo(context, bench):
+    context.bot_data["db"].set_exercise_photo(USER_ID, bench.id, "big_photo_id")
+    enter_sets_view(context, bench)
+    update = button_update("h:clearphoto")
+    assert run(history.clear_photo_pressed(update, context)) == history.EXERCISE_INFO
+    assert context.bot_data["db"].get_exercise(USER_ID, bench.id).photo_file_id is None
+
+
+def test_choosing_exercise_with_a_photo_sends_it(context, bench):
+    context.bot_data["db"].set_exercise_photo(USER_ID, bench.id, "big_photo_id")
+    run(history.group_chosen(button_update("hg:Chest"), context))
+    update = button_update(f"he:{bench.id}")
+    assert run(history.exercise_chosen(update, context)) == history.VIEWING_SETS
+    context.bot.send_photo.assert_awaited_once_with(chat_id=123, photo="big_photo_id")
+
+
+def test_exercise_list_shows_photo_marker(context, bench):
+    context.bot_data["db"].set_exercise_photo(USER_ID, bench.id, "big_photo_id")
+    update = button_update("hg:Chest")
+    assert run(history.group_chosen(update, context)) == history.CHOOSING_EXERCISE
+    markup = update.callback_query.edit_message_text.call_args.kwargs["reply_markup"]
+    assert "📷 Bench Press" in button_labels(markup)
