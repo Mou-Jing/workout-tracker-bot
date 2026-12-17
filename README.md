@@ -3,6 +3,9 @@
 A Telegram bot for logging gym workouts with a few taps. Pick a muscle group,
 pick (or add) an exercise, then log your sets as weight and reps.
 
+See [RETROSPECTIVE.md](RETROSPECTIVE.md) for how this project went, built
+entirely with Claude Code.
+
 ## Features
 
 - **Muscle groups:** Chest, Back, Legs, Shoulders, Arms, Core
