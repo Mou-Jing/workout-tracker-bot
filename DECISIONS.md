@@ -128,3 +128,14 @@ whenever you make a choice you might be asked about later.
   bot/db.py), so deleting an exercise is guaranteed to clean up its sets in
   one transaction. The bot asks for confirmation and states how many sets
   will go with it, since this can't be undone.
+
+## 16. One list of commands, not three
+
+- **Alternatives:** Set Telegram's command menu by hand in @BotFather; keep
+  the /help text as a separate hand-written string.
+- **Why:** Telegram shows a "Menu" button with the bot's commands, but it
+  only knows about them if the bot tells it (`set_my_commands`). Before this,
+  that would have needed a manual step in @BotFather every time a command
+  was added, easy to forget. Now `bot/main.py` has one `COMMANDS` list that
+  builds both the /help text and the Menu, via `post_init` when the bot
+  starts, so adding a command to that list is the only step needed.
