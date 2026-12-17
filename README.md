@@ -43,6 +43,7 @@ confirm before saving:
 
 - `/log` - log a workout (muscle group → exercise → sets)
 - `/history` - review your logged exercises and sets; edit or delete any of them
+- `/export` - download a CSV file of everything you've logged
 - `/cancel` - stop whatever you're doing
 - `/start` / `/help` - show the welcome message
 
