@@ -43,6 +43,10 @@ confirm before saving:
 - `/cancel` - stop whatever you're doing
 - `/start` / `/help` - show the welcome message
 
+These also appear in Telegram's "Menu" button next to the message box, the
+bot registers them automatically on startup from the `COMMANDS` list in
+`bot/main.py`, so adding a new command there is the only step needed.
+
 ## Run it yourself
 
 You need Python 3.10 or newer and a Telegram account.

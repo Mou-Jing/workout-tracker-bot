@@ -2,7 +2,7 @@
 
 import logging
 
-from telegram import Update
+from telegram import BotCommand, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 from bot.config import load_config
@@ -16,12 +16,18 @@ logging.basicConfig(
 # httpx logs every request to Telegram, which drowns out useful messages.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-WELCOME = (
-    "Hi! I help you log your workouts.\n\n"
-    "/log - log a workout\n"
-    "/history - review, edit, or delete logged exercises and sets\n"
-    "/cancel - stop what you're doing\n"
-    "/help - show this message"
+# The single place that lists every user-facing command. Adding a command
+# here also adds it to Telegram's "Menu" button (via post_init below) and to
+# the /help text, so a new feature never has to be wired up in two places.
+COMMANDS = [
+    ("log", "log a workout"),
+    ("history", "review, edit, or delete logged exercises and sets"),
+    ("cancel", "stop what you're doing"),
+    ("help", "show this message"),
+]
+
+WELCOME = "Hi! I help you log your workouts.\n\n" + "\n".join(
+    f"/{command} - {description}" for command, description in COMMANDS
 )
 
 
@@ -29,8 +35,15 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(WELCOME)
 
 
+async def register_commands(app: Application) -> None:
+    """Tells Telegram which commands to show in the chat's Menu button."""
+    await app.bot.set_my_commands(
+        [BotCommand(command, description) for command, description in COMMANDS]
+    )
+
+
 def build_application(token: str, db: Database) -> Application:
-    app = Application.builder().token(token).build()
+    app = Application.builder().token(token).post_init(register_commands).build()
     app.bot_data["db"] = db  # shared with every handler via context.bot_data
     app.add_handler(CommandHandler(["start", "help"], start))
     app.add_handler(build_log_conversation())
