@@ -12,6 +12,9 @@ pick (or add) an exercise, then log your sets as weight and reps.
   - *Multiple sets:* send all your sets in one message, one per line
 - **Forgiving input:** `60 10`, `60x10`, `60kg x 10` and `62.5 6` all work
 - **Workout summary** when you tap Done, e.g. `Bench Press: 60×10, 60×8`
+- **Review, edit, and delete:** `/history` lets you browse everything you've
+  logged, correct a mistyped set, delete a set, rename an exercise, or
+  delete an exercise entirely
 - Everything is saved in a local SQLite database, with the date and time of each set
 
 ## How it works
@@ -32,6 +35,13 @@ confirm before saving:
 60 8
 62.5 6
 ```
+
+## Commands
+
+- `/log` - log a workout (muscle group → exercise → sets)
+- `/history` - review your logged exercises and sets; edit or delete any of them
+- `/cancel` - stop whatever you're doing
+- `/start` / `/help` - show the welcome message
 
 ## Run it yourself
 
@@ -106,6 +116,7 @@ bot/
   config.py    Reads the token and settings from .env
   db.py        All database code (SQLite)
   handlers.py  The /log conversation: buttons and replies
+  history.py   The /history conversation: review, edit, delete
   parsing.py   Turns text like "60 10" into weight and reps
 tests/         Automated tests (pytest)
 DECISIONS.md   Why things are built the way they are

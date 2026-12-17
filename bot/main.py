@@ -8,6 +8,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Cont
 from bot.config import load_config
 from bot.db import Database
 from bot.handlers import build_log_conversation, cancel, expired_button
+from bot.history import build_history_conversation
 
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO
@@ -18,6 +19,7 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 WELCOME = (
     "Hi! I help you log your workouts.\n\n"
     "/log - log a workout\n"
+    "/history - review, edit, or delete logged exercises and sets\n"
     "/cancel - stop what you're doing\n"
     "/help - show this message"
 )
@@ -32,6 +34,7 @@ def build_application(token: str, db: Database) -> Application:
     app.bot_data["db"] = db  # shared with every handler via context.bot_data
     app.add_handler(CommandHandler(["start", "help"], start))
     app.add_handler(build_log_conversation())
+    app.add_handler(build_history_conversation())
     # Only reached when no conversation is active:
     app.add_handler(CommandHandler("cancel", cancel))
     app.add_handler(CallbackQueryHandler(expired_button))

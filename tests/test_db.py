@@ -72,3 +72,66 @@ def test_cannot_log_sets_to_another_users_exercise(db):
     with pytest.raises(ValueError):
         db.add_sets(2, exercise.id, [SetEntry(60, 10)])
     assert db.list_sets(1, exercise.id) == []
+
+
+def test_rename_exercise(db):
+    exercise = db.add_exercise(1, "Chest", "Bench")
+    renamed = db.rename_exercise(1, exercise.id, "Bench Press")
+    assert renamed.name == "Bench Press"
+    assert db.get_exercise(1, exercise.id).name == "Bench Press"
+
+
+def test_rename_exercise_rejects_duplicate(db):
+    db.add_exercise(1, "Chest", "Bench Press")
+    exercise = db.add_exercise(1, "Chest", "Incline Press")
+    with pytest.raises(ValueError, match="already have"):
+        db.rename_exercise(1, exercise.id, "bench press")
+
+
+def test_rename_unknown_exercise_raises(db):
+    with pytest.raises(ValueError):
+        db.rename_exercise(1, 999, "New Name")
+
+
+def test_delete_exercise_removes_its_sets(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    db.add_sets(1, exercise.id, [SetEntry(60, 10)])
+    db.delete_exercise(1, exercise.id)
+    assert db.get_exercise(1, exercise.id) is None
+    assert db.list_sets(1, exercise.id) == []
+
+
+def test_delete_exercise_is_scoped_to_owner(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    db.delete_exercise(2, exercise.id)  # wrong user, should do nothing
+    assert db.get_exercise(1, exercise.id) is not None
+
+
+def test_list_logged_sets_and_get_set(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    db.add_sets(1, exercise.id, [SetEntry(60, 10), SetEntry(62.5, 8)])
+    logged = db.list_logged_sets(1, exercise.id)
+    assert [s.as_entry() for s in logged] == [SetEntry(60, 10), SetEntry(62.5, 8)]
+    assert db.get_set(1, logged[0].id) == logged[0]
+    assert db.get_set(2, logged[0].id) is None  # wrong user
+
+
+def test_update_set(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    db.add_sets(1, exercise.id, [SetEntry(60, 10)])
+    set_id = db.list_logged_sets(1, exercise.id)[0].id
+    db.update_set(1, set_id, SetEntry(65, 8))
+    assert db.get_set(1, set_id).as_entry() == SetEntry(65, 8)
+
+
+def test_update_unknown_set_raises(db):
+    with pytest.raises(ValueError):
+        db.update_set(1, 999, SetEntry(60, 10))
+
+
+def test_delete_set(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    db.add_sets(1, exercise.id, [SetEntry(60, 10), SetEntry(62.5, 8)])
+    set_id = db.list_logged_sets(1, exercise.id)[0].id
+    db.delete_set(1, set_id)
+    assert [s.as_entry() for s in db.list_logged_sets(1, exercise.id)] == [SetEntry(62.5, 8)]
