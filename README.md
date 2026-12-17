@@ -15,6 +15,9 @@ pick (or add) an exercise, then log your sets as weight and reps.
 - **Review, edit, and delete:** `/history` lets you browse everything you've
   logged, correct a mistyped set, delete a set, rename an exercise, or
   delete an exercise entirely
+- **Tell machines apart:** optionally attach a photo and/or a short note to
+  an exercise (e.g. "Cable station 2"), handy when the same exercise name
+  means a different machine with a different weight profile
 - Everything is saved in a local SQLite database, with the date and time of each set
 
 ## How it works
@@ -121,6 +124,7 @@ bot/
   db.py        All database code (SQLite)
   handlers.py  The /log conversation: buttons and replies
   history.py   The /history conversation: review, edit, delete
+  exercise_display.py  Shared helper for showing an exercise (photo/note marker)
   parsing.py   Turns text like "60 10" into weight and reps
 tests/         Automated tests (pytest)
 DECISIONS.md   Why things are built the way they are

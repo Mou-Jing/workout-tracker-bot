@@ -19,6 +19,7 @@ from telegram.ext import (
 from telegram.warnings import PTBUserWarning
 
 from bot.db import MUSCLE_GROUPS, Database, Exercise
+from bot.exercise_display import exercise_label
 from bot.parsing import SetEntry, format_weight, parse_set, parse_sets
 
 # We mix button taps and typed messages in one conversation, so we track it per
@@ -31,11 +32,12 @@ warnings.filterwarnings("ignore", message=".*per_message=False", category=PTBUse
     CHOOSING_GROUP,
     CHOOSING_EXERCISE,
     ADDING_EXERCISE,
+    ADDING_EXTRA,
     CHOOSING_MODE,
     ENTERING_SINGLE,
     ENTERING_MULTI,
     CONFIRMING_MULTI,
-) = range(7)
+) = range(8)
 
 # Button "callback data": the hidden value Telegram sends back when a button is tapped
 GROUP_PREFIX = "group:"
@@ -72,7 +74,7 @@ def groups_keyboard() -> InlineKeyboardMarkup:
 
 def exercises_keyboard(exercises: list[Exercise]) -> InlineKeyboardMarkup:
     rows = [
-        [InlineKeyboardButton(e.name, callback_data=f"{EXERCISE_PREFIX}{e.id}")]
+        [InlineKeyboardButton(exercise_label(e), callback_data=f"{EXERCISE_PREFIX}{e.id}")]
         for e in exercises
     ]
     rows.append([InlineKeyboardButton("➕ Add exercise", callback_data=ADD_EXERCISE)])
@@ -177,10 +179,53 @@ async def exercise_name_received(
     except ValueError as error:
         await update.message.reply_text(f"{error} Try another name, or send /cancel.")
         return ADDING_EXERCISE
-    exercises = db.list_exercises(user_id, group)
+    context.user_data["exercise_id"] = exercise.id
     await update.message.reply_text(
-        f"Added {exercise.name} to {group}. Choose an exercise:",
+        f"Added {exercise.name} to {group}. Different machines for the same exercise can "
+        "have different weights, want to add a photo or a short note (e.g. which machine) "
+        "to tell them apart later?\n\nSend a photo, send text for a note, or /skip."
+    )
+    return ADDING_EXTRA
+
+
+async def extra_photo_received(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    db = get_db(context)
+    user_id = update.effective_user.id
+    exercise_id = context.user_data["exercise_id"]
+    photo_file_id = update.message.photo[-1].file_id  # largest size Telegram sent
+    exercise = db.set_exercise_photo(user_id, exercise_id, photo_file_id)
+    exercises = db.list_exercises(user_id, context.user_data["group"])
+    await update.message.reply_text(
+        f"📷 Photo saved for {exercise.name}. Choose an exercise:",
         reply_markup=exercises_keyboard(exercises),
+    )
+    return CHOOSING_EXERCISE
+
+
+async def extra_note_received(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    db = get_db(context)
+    user_id = update.effective_user.id
+    exercise_id = context.user_data["exercise_id"]
+    try:
+        exercise = db.set_exercise_note(user_id, exercise_id, update.message.text)
+    except ValueError as error:
+        await update.message.reply_text(f"{error} Try again, or send /skip.")
+        return ADDING_EXTRA
+    exercises = db.list_exercises(user_id, context.user_data["group"])
+    await update.message.reply_text(
+        f"📝 Note saved for {exercise.name}. Choose an exercise:",
+        reply_markup=exercises_keyboard(exercises),
+    )
+    return CHOOSING_EXERCISE
+
+
+async def extra_skipped(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    db = get_db(context)
+    user_id = update.effective_user.id
+    group = context.user_data["group"]
+    await update.message.reply_text(
+        "No problem. Choose an exercise:",
+        reply_markup=exercises_keyboard(db.list_exercises(user_id, group)),
     )
     return CHOOSING_EXERCISE
 
@@ -355,6 +400,11 @@ def build_log_conversation() -> ConversationHandler:
                 CallbackQueryHandler(back_to_groups, pattern=f"^{BACK_TO_GROUPS}$"),
             ],
             ADDING_EXERCISE: [MessageHandler(text, exercise_name_received)],
+            ADDING_EXTRA: [
+                MessageHandler(filters.PHOTO, extra_photo_received),
+                MessageHandler(text, extra_note_received),
+                CommandHandler("skip", extra_skipped),
+            ],
             CHOOSING_MODE: [
                 CallbackQueryHandler(single_mode, pattern=f"^{MODE_SINGLE}$"),
                 CallbackQueryHandler(multi_mode, pattern=f"^{MODE_MULTI}$"),

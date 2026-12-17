@@ -18,6 +18,7 @@ from telegram.ext import (
 from telegram.warnings import PTBUserWarning
 
 from bot.db import MUSCLE_GROUPS, Database, Exercise, LoggedSet
+from bot.exercise_display import exercise_label
 from bot.parsing import format_weight, parse_set
 
 # Same intentional per_message=False tradeoff as bot/handlers.py.
@@ -33,7 +34,10 @@ warnings.filterwarnings("ignore", message=".*per_message=False", category=PTBUse
     CONFIRMING_DELETE_SET,
     RENAMING_EXERCISE,
     CONFIRMING_DELETE_EXERCISE,
-) = range(8)
+    EXERCISE_INFO,
+    EDITING_NOTE,
+    EDITING_PHOTO,
+) = range(11)
 
 GROUP_PREFIX = "hg:"
 EXERCISE_PREFIX = "he:"
@@ -47,11 +51,20 @@ CONFIRM_DELETE_EXERCISE = "h:delex:yes"
 EDIT_SET = "h:editset"
 DELETE_SET = "h:delset"
 CONFIRM_DELETE_SET = "h:delset:yes"
+INFO = "h:info"
+EDIT_NOTE = "h:editnote"
+CLEAR_NOTE = "h:clearnote"
+EDIT_PHOTO = "h:editphoto"
+CLEAR_PHOTO = "h:clearphoto"
 STOP = "h:stop"
 
 
 def get_db(context: ContextTypes.DEFAULT_TYPE) -> Database:
     return context.bot_data["db"]
+
+
+def current_exercise(context: ContextTypes.DEFAULT_TYPE, user_id: int) -> Exercise:
+    return get_db(context).get_exercise(user_id, context.user_data["exercise_id"])
 
 
 # ---- keyboards -------------------------------------------------------------
@@ -69,7 +82,7 @@ def groups_keyboard() -> InlineKeyboardMarkup:
 
 def exercises_keyboard(exercises: list[Exercise]) -> InlineKeyboardMarkup:
     rows = [
-        [InlineKeyboardButton(e.name, callback_data=f"{EXERCISE_PREFIX}{e.id}")]
+        [InlineKeyboardButton(exercise_label(e), callback_data=f"{EXERCISE_PREFIX}{e.id}")]
         for e in exercises
     ]
     rows.append([InlineKeyboardButton("⬅ Back", callback_data=BACK_TO_GROUPS)])
@@ -89,9 +102,10 @@ def sets_keyboard(sets: list[LoggedSet]) -> InlineKeyboardMarkup:
     rows.append(
         [
             InlineKeyboardButton("✏️ Rename exercise", callback_data=RENAME_EXERCISE),
-            InlineKeyboardButton("🗑 Delete exercise", callback_data=DELETE_EXERCISE),
+            InlineKeyboardButton("ℹ️ Note & photo", callback_data=INFO),
         ]
     )
+    rows.append([InlineKeyboardButton("🗑 Delete exercise", callback_data=DELETE_EXERCISE)])
     rows.append([InlineKeyboardButton("⬅ Back", callback_data=BACK_TO_EXERCISES)])
     return InlineKeyboardMarkup(rows)
 
@@ -111,6 +125,25 @@ def set_actions_keyboard() -> InlineKeyboardMarkup:
             ],
             [InlineKeyboardButton("⬅ Back", callback_data=BACK_TO_SETS)],
         ]
+    )
+
+
+def info_text(exercise: Exercise) -> str:
+    note = exercise.note or "No note set."
+    photo = "A photo is saved." if exercise.photo_file_id else "No photo saved."
+    return f"{exercise.name}\n\nNote: {note}\n{photo}"
+
+
+def info_keyboard(exercise: Exercise) -> InlineKeyboardMarkup:
+    note_row = [InlineKeyboardButton("✏️ Edit note", callback_data=EDIT_NOTE)]
+    if exercise.note:
+        note_row.append(InlineKeyboardButton("🗑 Clear note", callback_data=CLEAR_NOTE))
+    photo_label = "📷 Replace photo" if exercise.photo_file_id else "📷 Add photo"
+    photo_row = [InlineKeyboardButton(photo_label, callback_data=EDIT_PHOTO)]
+    if exercise.photo_file_id:
+        photo_row.append(InlineKeyboardButton("🗑 Clear photo", callback_data=CLEAR_PHOTO))
+    return InlineKeyboardMarkup(
+        [note_row, photo_row, [InlineKeyboardButton("⬅ Back", callback_data=BACK_TO_SETS)]]
     )
 
 
@@ -181,6 +214,8 @@ async def exercise_chosen(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return ConversationHandler.END
     context.user_data["exercise_id"] = exercise.id
     context.user_data["exercise_name"] = exercise.name
+    if exercise.photo_file_id:
+        await context.bot.send_photo(chat_id=query.message.chat_id, photo=exercise.photo_file_id)
     return await show_sets(update, context)
 
 
@@ -291,6 +326,77 @@ async def rename_received(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     return VIEWING_SETS
 
 
+async def info_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    exercise = current_exercise(context, update.effective_user.id)
+    await query.edit_message_text(info_text(exercise), reply_markup=info_keyboard(exercise))
+    return EXERCISE_INFO
+
+
+async def show_info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """Shared by: after editing/clearing a note or photo, go back to the info screen."""
+    exercise = current_exercise(context, update.effective_user.id)
+    text, markup = info_text(exercise), info_keyboard(exercise)
+    if update.callback_query:
+        await update.callback_query.edit_message_text(text, reply_markup=markup)
+    else:
+        await update.message.reply_text(text, reply_markup=markup)
+    return EXERCISE_INFO
+
+
+async def edit_note_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text("Send the new note. Send /cancel to stop.")
+    return EDITING_NOTE
+
+
+async def note_received(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    db = get_db(context)
+    try:
+        db.set_exercise_note(
+            update.effective_user.id, context.user_data["exercise_id"], update.message.text
+        )
+    except ValueError as error:
+        await update.message.reply_text(f"{error} Try again, or send /cancel.")
+        return EDITING_NOTE
+    return await show_info(update, context)
+
+
+async def clear_note_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    get_db(context).set_exercise_note(
+        update.effective_user.id, context.user_data["exercise_id"], None
+    )
+    return await show_info(update, context)
+
+
+async def edit_photo_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    await query.edit_message_text("Send the new photo. Send /cancel to stop.")
+    return EDITING_PHOTO
+
+
+async def photo_received(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    photo_file_id = update.message.photo[-1].file_id
+    get_db(context).set_exercise_photo(
+        update.effective_user.id, context.user_data["exercise_id"], photo_file_id
+    )
+    return await show_info(update, context)
+
+
+async def clear_photo_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    get_db(context).set_exercise_photo(
+        update.effective_user.id, context.user_data["exercise_id"], None
+    )
+    return await show_info(update, context)
+
+
 async def delete_exercise_pressed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     query = update.callback_query
     await query.answer()
@@ -339,6 +445,7 @@ def build_history_conversation() -> ConversationHandler:
             VIEWING_SETS: [
                 CallbackQueryHandler(set_chosen, pattern=f"^{SET_PREFIX}"),
                 CallbackQueryHandler(rename_pressed, pattern=f"^{RENAME_EXERCISE}$"),
+                CallbackQueryHandler(info_pressed, pattern=f"^{INFO}$"),
                 CallbackQueryHandler(delete_exercise_pressed, pattern=f"^{DELETE_EXERCISE}$"),
                 CallbackQueryHandler(back_to_exercises, pattern=f"^{BACK_TO_EXERCISES}$"),
             ],
@@ -357,6 +464,15 @@ def build_history_conversation() -> ConversationHandler:
                 CallbackQueryHandler(delete_exercise_confirmed, pattern=f"^{CONFIRM_DELETE_EXERCISE}$"),
                 CallbackQueryHandler(back_to_sets, pattern=f"^{BACK_TO_SETS}$"),
             ],
+            EXERCISE_INFO: [
+                CallbackQueryHandler(edit_note_pressed, pattern=f"^{EDIT_NOTE}$"),
+                CallbackQueryHandler(clear_note_pressed, pattern=f"^{CLEAR_NOTE}$"),
+                CallbackQueryHandler(edit_photo_pressed, pattern=f"^{EDIT_PHOTO}$"),
+                CallbackQueryHandler(clear_photo_pressed, pattern=f"^{CLEAR_PHOTO}$"),
+                CallbackQueryHandler(back_to_sets, pattern=f"^{BACK_TO_SETS}$"),
+            ],
+            EDITING_NOTE: [MessageHandler(text, note_received)],
+            EDITING_PHOTO: [MessageHandler(filters.PHOTO, photo_received)],
         },
         fallbacks=[
             CommandHandler("cancel", stop),
