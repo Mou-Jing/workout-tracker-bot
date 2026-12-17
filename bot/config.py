@@ -14,6 +14,8 @@ from dotenv import load_dotenv
 class Config:
     token: str
     database_path: str
+    notion_token: str | None
+    notion_database_id: str | None
 
 
 def load_config() -> Config:
@@ -25,4 +27,12 @@ def load_config() -> Config:
             "paste in the token you got from @BotFather."
         )
     database_path = os.getenv("DATABASE_PATH", "workouts.db").strip() or "workouts.db"
-    return Config(token=token, database_path=database_path)
+    # Both optional: when unset, Notion sync just stays off and nothing else changes.
+    notion_token = os.getenv("NOTION_TOKEN", "").strip() or None
+    notion_database_id = os.getenv("NOTION_DATABASE_ID", "").strip() or None
+    return Config(
+        token=token,
+        database_path=database_path,
+        notion_token=notion_token,
+        notion_database_id=notion_database_id,
+    )

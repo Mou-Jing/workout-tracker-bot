@@ -143,6 +143,21 @@ def test_single_set_flow_saves_each_set(context, bench):
     ]
 
 
+def test_single_set_syncs_to_notion_when_configured(context, bench):
+    notion = SimpleNamespace(create_set=AsyncMock(return_value="page-1"))
+    context.bot_data["notion"] = notion
+    run(handlers.single_mode(button_update("mode:single"), context))
+    run(handlers.single_set_received(message_update("60 10"), context))
+
+    notion.create_set.assert_awaited_once()
+    exercise, logged_set = notion.create_set.call_args.args
+    assert exercise.id == bench.id
+    assert logged_set.weight == 60
+
+    [saved] = context.bot_data["db"].list_logged_sets(USER_ID, bench.id)
+    assert saved.notion_page_id == "page-1"
+
+
 def test_single_set_typo_asks_again_without_saving(context, bench):
     update = message_update("sixty ten")
     assert run(handlers.single_set_received(update, context)) == handlers.ENTERING_SINGLE

@@ -199,6 +199,60 @@ def test_export_rows_is_scoped_to_user(db):
     assert db.export_rows(2) == []
 
 
+def test_add_sets_returns_the_new_sets_in_order(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    new_sets = db.add_sets(1, exercise.id, [SetEntry(60, 10), SetEntry(62.5, 8)])
+    assert [s.as_entry() for s in new_sets] == [SetEntry(60, 10), SetEntry(62.5, 8)]
+    assert all(s.notion_page_id is None for s in new_sets)
+
+
+def test_set_notion_page_id_records_and_clears_it(db):
+    exercise = db.add_exercise(1, "Chest", "Bench Press")
+    [new_set] = db.add_sets(1, exercise.id, [SetEntry(60, 10)])
+    db.set_notion_page_id(1, new_set.id, "page-123")
+    assert db.get_set(1, new_set.id).notion_page_id == "page-123"
+    db.set_notion_page_id(1, new_set.id, None)
+    assert db.get_set(1, new_set.id).notion_page_id is None
+
+
+def test_migration_adds_notion_page_id_column_to_an_older_database(tmp_path):
+    path = str(tmp_path / "old.db")
+    old_conn = sqlite3.connect(path)
+    old_conn.executescript(
+        """
+        CREATE TABLE exercises (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            muscle_group TEXT NOT NULL,
+            name TEXT NOT NULL COLLATE NOCASE,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE (user_id, muscle_group, name)
+        );
+        CREATE TABLE sets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            exercise_id INTEGER NOT NULL REFERENCES exercises (id) ON DELETE CASCADE,
+            weight REAL NOT NULL,
+            reps INTEGER NOT NULL,
+            logged_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        """
+    )
+    old_conn.execute(
+        "INSERT INTO exercises (user_id, muscle_group, name) VALUES (1, 'Chest', 'Bench Press')"
+    )
+    old_conn.execute(
+        "INSERT INTO sets (user_id, exercise_id, weight, reps) VALUES (1, 1, 60, 10)"
+    )
+    old_conn.commit()
+    old_conn.close()
+
+    db = Database(path)
+    [logged_set] = db.list_logged_sets(1, 1)
+    assert logged_set.weight == 60
+    assert logged_set.notion_page_id is None
+
+
 def test_migration_adds_note_and_photo_columns_to_an_older_database(tmp_path):
     path = str(tmp_path / "old.db")
     old_conn = sqlite3.connect(path)

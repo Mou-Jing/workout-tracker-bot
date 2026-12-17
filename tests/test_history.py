@@ -105,6 +105,42 @@ def test_editing_a_set_updates_it(context, bench):
     assert "Updated" in update.message.reply_text.call_args.args[0]
 
 
+def test_editing_a_set_updates_its_notion_page(context, bench):
+    db = context.bot_data["db"]
+    set_id = db.list_logged_sets(USER_ID, bench.id)[0].id
+    db.set_notion_page_id(USER_ID, set_id, "page-1")
+    notion = SimpleNamespace(
+        update_set=AsyncMock(), create_set=AsyncMock(return_value="page-2")
+    )
+    context.bot_data["notion"] = notion
+
+    enter_sets_view(context, bench)
+    run(history.set_chosen(button_update(f"hs:{set_id}"), context))
+    run(history.edit_set_pressed(button_update("h:editset"), context))
+    run(history.edit_set_received(message_update("65 8"), context))
+
+    notion.update_set.assert_awaited_once()
+    assert notion.update_set.call_args.args[0] == "page-1"
+    notion.create_set.assert_not_called()
+
+
+def test_editing_a_set_without_a_notion_page_creates_one(context, bench):
+    db = context.bot_data["db"]
+    set_id = db.list_logged_sets(USER_ID, bench.id)[0].id
+    notion = SimpleNamespace(
+        update_set=AsyncMock(), create_set=AsyncMock(return_value="page-2")
+    )
+    context.bot_data["notion"] = notion
+
+    enter_sets_view(context, bench)
+    run(history.set_chosen(button_update(f"hs:{set_id}"), context))
+    run(history.edit_set_pressed(button_update("h:editset"), context))
+    run(history.edit_set_received(message_update("65 8"), context))
+
+    notion.create_set.assert_awaited_once()
+    assert db.get_set(USER_ID, set_id).notion_page_id == "page-2"
+
+
 def test_editing_a_set_rejects_bad_input(context, bench):
     enter_sets_view(context, bench)
     set_id = context.bot_data["db"].list_logged_sets(USER_ID, bench.id)[0].id
@@ -128,6 +164,33 @@ def test_deleting_a_set_requires_confirmation(context, bench):
         history.VIEWING_SETS
     )
     assert context.bot_data["db"].get_set(USER_ID, set_id) is None
+
+
+def test_deleting_a_set_archives_its_notion_page(context, bench):
+    db = context.bot_data["db"]
+    set_id = db.list_logged_sets(USER_ID, bench.id)[0].id
+    db.set_notion_page_id(USER_ID, set_id, "page-1")
+    notion = SimpleNamespace(archive_page=AsyncMock())
+    context.bot_data["notion"] = notion
+
+    enter_sets_view(context, bench)
+    run(history.set_chosen(button_update(f"hs:{set_id}"), context))
+    run(history.delete_set_confirmed(button_update("h:delset:yes"), context))
+
+    notion.archive_page.assert_awaited_once_with("page-1")
+
+
+def test_deleting_an_exercise_archives_all_its_notion_pages(context, bench):
+    db = context.bot_data["db"]
+    set_id = db.list_logged_sets(USER_ID, bench.id)[0].id
+    db.set_notion_page_id(USER_ID, set_id, "page-1")
+    notion = SimpleNamespace(archive_page=AsyncMock())
+    context.bot_data["notion"] = notion
+
+    enter_sets_view(context, bench)
+    run(history.delete_exercise_confirmed(button_update("h:delex:yes"), context))
+
+    notion.archive_page.assert_awaited_once_with("page-1")
 
 
 def test_renaming_exercise(context, bench):
