@@ -62,13 +62,47 @@ def test_choosing_group_with_no_exercises_offers_add(context):
     assert "➕ Add exercise" in button_labels(markup)
 
 
-def test_adding_an_exercise_shows_it_as_a_button(context):
+def test_adding_an_exercise_asks_for_a_photo_or_note(context):
     context.user_data["group"] = "Chest"
     run(handlers.add_exercise_pressed(button_update("add_ex"), context))
     update = message_update("Bench Press")
-    assert run(handlers.exercise_name_received(update, context)) == handlers.CHOOSING_EXERCISE
+    assert run(handlers.exercise_name_received(update, context)) == handlers.ADDING_EXTRA
+    assert "exercise_id" in context.user_data
+
+
+def test_skipping_extra_shows_the_exercise_as_a_button(context):
+    context.user_data["group"] = "Chest"
+    run(handlers.add_exercise_pressed(button_update("add_ex"), context))
+    run(handlers.exercise_name_received(message_update("Bench Press"), context))
+    update = message_update("/skip")
+    assert run(handlers.extra_skipped(update, context)) == handlers.CHOOSING_EXERCISE
     markup = update.message.reply_text.call_args.kwargs["reply_markup"]
     assert "Bench Press" in button_labels(markup)
+
+
+def test_adding_a_note_marks_the_exercise_in_the_list(context):
+    context.user_data["group"] = "Chest"
+    run(handlers.add_exercise_pressed(button_update("add_ex"), context))
+    run(handlers.exercise_name_received(message_update("Bench Press"), context))
+    update = message_update("Cable station 2")
+    assert run(handlers.extra_note_received(update, context)) == handlers.CHOOSING_EXERCISE
+    markup = update.message.reply_text.call_args.kwargs["reply_markup"]
+    assert "📝 Bench Press" in button_labels(markup)
+
+
+def test_adding_a_photo_marks_the_exercise_in_the_list(context):
+    context.user_data["group"] = "Chest"
+    run(handlers.add_exercise_pressed(button_update("add_ex"), context))
+    run(handlers.exercise_name_received(message_update("Bench Press"), context))
+    photo = SimpleNamespace(file_id="big_photo_id")
+    update = SimpleNamespace(
+        message=SimpleNamespace(photo=[photo], reply_text=AsyncMock()),
+        callback_query=None,
+        effective_user=SimpleNamespace(id=USER_ID),
+    )
+    assert run(handlers.extra_photo_received(update, context)) == handlers.CHOOSING_EXERCISE
+    markup = update.message.reply_text.call_args.kwargs["reply_markup"]
+    assert "📷 Bench Press" in button_labels(markup)
 
 
 def test_duplicate_exercise_name_asks_again(context):

@@ -139,3 +139,22 @@ whenever you make a choice you might be asked about later.
   was added, easy to forget. Now `bot/main.py` has one `COMMANDS` list that
   builds both the /help text and the Menu, via `post_init` when the bot
   starts, so adding a command to that list is the only step needed.
+
+## 17. Photo and note live on the exercise, not the set
+
+- **Alternatives:** Attach a photo/note per logged set instead of per exercise.
+- **Why:** The problem this solves is recognizing *which machine* an
+  exercise refers to, that's a property of the exercise itself (it rarely
+  changes between sets or workouts), not of any individual set. Keeping it
+  on the exercise means setting it once and having every future set benefit,
+  instead of re-attaching it each time you log.
+
+## 18. A photo is stored as Telegram's own file_id, not downloaded
+
+- **Why:** Telegram already hosts every photo sent to a bot and gives back a
+  `file_id`, a short string that can be used to resend that exact photo
+  later (via `send_photo`). Storing that string in SQLite means no image
+  files, no disk space, and no extra server code to serve them; Telegram
+  does the hosting. The tradeoff: the photo only works through this bot
+  (you can't get an image URL from a file_id), which is fine since it's
+  only ever shown back inside Telegram.
